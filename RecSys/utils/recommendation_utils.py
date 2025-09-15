@@ -111,10 +111,20 @@ def split_data_by_time(ratings, test_ratio=0.2, time_col='timestamp'):
     
     return train_data, test_data
 
-def ultra_fast_genre_processing(df):
-    """使用更高效的向量化方法处理电影类型"""
+def ultra_fast_genre_processing(df, separator='|'):
+    """
+    使用更高效的向量化方法处理电影类型
+    
+    Args:
+        df: 包含genres列的DataFrame
+        separator: 分隔符，默认为'|'，ML-100K数据集使用空格' '
+    
+    Returns:
+        df: 处理后的DataFrame
+        movie_genres_map: 类型映射字典
+    """
     # 一次性获取所有唯一的类型
-    all_genres_series = df['genres'].str.split('|', expand=True).stack()
+    all_genres_series = df['genres'].str.split(separator, expand=True).stack()
     unique_genres = all_genres_series.unique()
     movie_genres_map = {genre: idx + 1 for idx, genre in enumerate(unique_genres)}
     
@@ -123,7 +133,7 @@ def ultra_fast_genre_processing(df):
         # 检查是否为NaN值或空字符串
         if pd.isna(genres_str) or genres_str == '':
             return [0] * (len(movie_genres_map) + 1)
-        genres_list = [movie_genres_map[genre] for genre in genres_str.split('|')]
+        genres_list = [movie_genres_map[genre] for genre in genres_str.split(separator)]
         genres_list.extend([0] * (len(movie_genres_map) + 1 - len(genres_list)))
         return genres_list
     df['genres'] = df['genres'].apply(fast_convert)
@@ -170,7 +180,7 @@ def load_ml25m_data(data_path='../data/ml-25m/'):
     return ratings, movies, tags, links
 
 
-def create_features(ratings, movies, users=None):
+def create_features(ratings, movies, users=None, genre_separator='|'):
     """
     创建特征 - DeepFM风格的特征工程
     
@@ -178,6 +188,7 @@ def create_features(ratings, movies, users=None):
         ratings: 评分数据
         movies: 电影数据
         users: 用户数据（可选）
+        genre_separator: 电影类型分隔符，默认为'|'，ML-100K使用空格' '
     
     Returns:
         data_with_features: 带特征的数据
@@ -192,7 +203,7 @@ def create_features(ratings, movies, users=None):
     # 处理电影类型 - 转换为one-hot编码
     if 'genres' in data.columns:
         data['genres'] = data['genres'].fillna('(no genres listed)')
-        genres_dummies = data['genres'].str.get_dummies('|')
+        genres_dummies = data['genres'].str.get_dummies(genre_separator)
         data = pd.concat([data, genres_dummies], axis=1)
         data = data.drop(columns=['genres'])
     
@@ -214,7 +225,7 @@ def create_features(ratings, movies, users=None):
 
 
 def prepare_deepfm_data(ratings, movies, users=None, categorical_features=None, 
-                       target_threshold=3.0, test_size=0.2, random_state=42):
+                       target_threshold=3.0, test_size=0.2, random_state=42, genre_separator='|'):
     """
     准备DeepFM风格的数据
     
@@ -226,6 +237,7 @@ def prepare_deepfm_data(ratings, movies, users=None, categorical_features=None,
         target_threshold: 二分类阈值
         test_size: 测试集比例
         random_state: 随机种子
+        genre_separator: 电影类型分隔符，默认为'|'，ML-100K使用空格' '
     
     Returns:
         X_train, X_test, y_train, y_test: 训练和测试数据
@@ -237,7 +249,7 @@ def prepare_deepfm_data(ratings, movies, users=None, categorical_features=None,
     from sklearn.preprocessing import StandardScaler
     
     # 创建特征
-    data = create_features(ratings, movies, users)
+    data = create_features(ratings, movies, users, genre_separator)
     
     # 默认分类特征
     if categorical_features is None:
@@ -315,6 +327,36 @@ def get_embedding_indices(X, field_offsets):
     return embedding_indices.astype(int)
 
 
+def load_ml100k_data(data_path='../data/ml-100k/'):
+    """
+    加载ML-100K数据集
+    
+    Args:
+        data_path: 数据路径
+    
+    Returns:
+        ratings, movies, users: 各个数据表
+    """
+    print("正在加载ML-100K数据集...")
+    
+    # 加载评分数据
+    ratings = pd.read_csv(f'{data_path}ml-100k.inter', sep='\t',
+                         names=['userId', 'movieId', 'rating', 'timestamp'])
+    print(f"评分数据形状: {ratings.shape}")
+    
+    # 加载电影数据
+    movies = pd.read_csv(f'{data_path}ml-100k.item', sep='\t',
+                        names=['movieId', 'title', 'release_year', 'genres'])
+    print(f"电影数据形状: {movies.shape}")
+    
+    # 加载用户数据
+    users = pd.read_csv(f'{data_path}ml-100k.user', sep='\t',
+                       names=['userId', 'age', 'gender', 'occupation', 'zipcode'])
+    print(f"用户数据形状: {users.shape}")
+    
+    return ratings, movies, users
+
+
 def load_ml1m_data(data_path='../data/ml-1m/'):
     """
     加载ML-1M数据集（DeepFM风格）
@@ -347,7 +389,7 @@ def load_ml1m_data(data_path='../data/ml-1m/'):
     return ratings, movies, users
 
 
-def create_deepfm_dataset(ratings, movies, users=None, sample_size=None):
+def create_deepfm_dataset(ratings, movies, users=None, sample_size=None, genre_separator='|'):
     """
     创建DeepFM数据集
     
@@ -356,6 +398,7 @@ def create_deepfm_dataset(ratings, movies, users=None, sample_size=None):
         movies: 电影数据
         users: 用户数据（可选）
         sample_size: 采样大小（用于快速测试）
+        genre_separator: 电影类型分隔符，默认为'|'，ML-100K使用空格' '
     
     Returns:
         data: 处理后的数据集
@@ -367,7 +410,7 @@ def create_deepfm_dataset(ratings, movies, users=None, sample_size=None):
         print(f"采样后评分数据形状: {ratings.shape}")
     
     # 创建特征
-    data = create_features(ratings, movies, users)
+    data = create_features(ratings, movies, users, genre_separator)
     
     # 计算字段维度
     field_dims = {col: data[col].nunique() for col in data.columns if col != 'rating'}

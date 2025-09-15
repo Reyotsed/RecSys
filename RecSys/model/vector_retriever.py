@@ -48,7 +48,7 @@ class VectorRetriever:
         self.index.add(embeddings)
         self.is_built = True
         
-        print(f"向量索引构建完成，包含 {len(embeddings)} 个向量")
+        # print(f"向量索引构建完成，包含 {len(embeddings)} 个向量")
     
     def search(self, query_embeddings, k=10):
         """
